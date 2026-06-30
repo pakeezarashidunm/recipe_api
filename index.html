@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Recipe Browser</title>
+    <style>
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        /* main recipe table */
+        table {
+            width: 100%;
+            background: white;
+            border-radius: 8px;
+            border-collapse: collapse;
+            overflow: hidden;
+        }
+
+        tr:hover {
+            cursor: pointer;
+            background: #f0f7ff;
+        }
+
+        td {
+            border-bottom: 1px solid #eee;
+            padding: 12px;
+        }
+
+        th {
+            padding: 12px;
+            color: white;
+            text-align: left;
+            background: #4a90d9;
+        }
+
+        /* filter bar at the top with all search inputs */
+        .filters {
+            gap: 10px;
+            padding: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            background: white;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+
+        .filters input {
+            flex: 1;
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+        }
+
+        /* search is blue to stand out, clear is grey since its secondary */
+        .btn-search {
+            border: none;
+            cursor: pointer;
+            padding: 8px 20px;
+            border-radius: 4px;
+            color: white;
+            background: #4a90d9;
+        }
+
+        .btn-clear {
+            color: white;
+            border: none;
+            background: #999;
+            cursor: pointer;
+            padding: 8px 20px;
+            border-radius: 4px;
+        }
+
+        /* pagination row between filters and table */
+        .pagination {
+            background: white;
+            padding: 10px 15px;
+            margin-bottom: 15px;
+            display: flex;
+            border-radius: 8px;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .pagination button {
+            border-radius: 4px;
+            padding: 6px 14px;
+            cursor: pointer;
+            background: white;
+            border: 1px solid #ddd;
+        }
+
+        .pagination button:hover { background: #f0f7ff; }
+
+        .pagination select {
+            padding: 6px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        /* shown when search returns 0 results */
+        .no-results {
+            color: #999;
+            padding: 40px;
+            text-align: center;
+        }
+
+        /* overlay that sits behind the drawer when its open */
+        #overlay {
+            top: 0;
+            left: 0;
+            z-index: 1;
+            width: 100%;
+            height: 100%;
+            display: none;
+            position: fixed;
+            background: rgba(0,0,0,0.4);
+        }
+
+        /*
+            drawer panel fixed to the right side
+            z-index needs to be higher than the overlay so it
+            doesn't get hidden behind it
+        */
+        #drawer {
+            top: 0;
+            right: 0;
+            z-index: 2;
+            width: 400px;
+            height: 100%;
+            display: none;
+            padding: 20px;
+            position: fixed;
+            background: white;
+            overflow-y: auto;
+            box-sizing: border-box;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.2);
+        }
+
+        #drawer h2 {
+            color: #333;
+            margin-top: 0;
+        }
+
+        #drawer hr {
+            margin: 15px 0;
+            border: none;
+            border-top: 1px solid #eee;
+        }
+
+        #drawer .close-btn {
+            float: right;
+            border: none;
+            font-size: 20px;
+            cursor: pointer;
+            background: none;
+        }
+
+        /* small nutrition table inside the drawer */
+        .nutrient-table {
+            width: 100%;
+            margin-top: 10px;
+            border-collapse: collapse;
+        }
+
+        .nutrient-table th {
+            padding: 8px;
+            text-align: left;
+            background: #f0f0f0;
+            color: #333;
+        }
+
+        .nutrient-table td {
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+        }
+
+        /*
+            hidden by default under total time
+            clicking the expand button toggles it
+        */
+        .time-details {
+            display: none;
+            padding: 10px;
+            margin-top: 5px;
+            border-radius: 4px;
+            background: #f9f9f9;
+        }
+
+        .expand-btn {
+            padding: 2px 8px;
+            cursor: pointer;
+            margin-left: 10px;
+            border-radius: 4px;
+            background: none;
+            border: 1px solid #ddd;
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>🍽️ Recipe Browser</h1>
+
+    <!-- filter inputs, each one maps to a param in the search API -->
+    <div class="filters">
+        <input id="search-title"    type="text" placeholder="Search by title..." />
+        <input id="search-cuisine"  type="text" placeholder="Filter by cuisine..." />
+        <input id="search-rating"   type="text" placeholder="Rating e.g. >=4.5" />
+        <input id="search-calories" type="text" placeholder="Calories e.g. <=400" />
+        <input id="search-time"     type="text" placeholder="Total time e.g. <=30" />
+        <button class="btn-search" onclick="searchRecipes()">Search</button>
+        <button class="btn-clear"  onclick="clearSearch()">Clear</button>
+    </div>
+
+    <!-- per page dropdown on left, prev/next in middle, total count on right -->
+    <div class="pagination">
+        <div>
+            <label>Recipes per page: </label>
+            <select id="limit-select" onchange="changeLimit()">
+                <option value="15">15</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+            </select>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <button onclick="changePage(-1)">← Prev</button>
+            <span id="page-info">Page 1</span>
+            <button onclick="changePage(1)">Next →</button>
+        </div>
+        <div>
+            <span id="total-info" style="color: #888;"></span>
+        </div>
+    </div>
+
+    <!-- headers are static, rows get built by displayRecipes() -->
+    <table>
+        <thead>
+            <tr>
+                <th>Title</th>
+                <th>Cuisine</th>
+                <th>Rating</th>
+                <th>Total Time</th>
+                <th>Serves</th>
+            </tr>
+        </thead>
+        <tbody id="recipe-table-body"></tbody>
+    </table>
+
+    <!-- clicking the overlay also closes the drawer -->
+    <div id="overlay" onclick="closeDrawer()"></div>
+
+    <div id="drawer">
+        <button class="close-btn" onclick="closeDrawer()">✕</button>
+        <div id="drawer-content"></div>
+    </div>
+
+    <script>
+
+        // tracking current page, limit, and whether we're in search mode
+        // searchMode matters because pagination shouldn't work during a search
+        let page = 1;
+        let limit = 15;
+        let searchMode = false;
+
+        // called on page load and when changing pages or limit
+        async function loadRecipes() {
+            searchMode = false;
+            try {
+                const res = await fetch(`http://127.0.0.1:8000/api/recipes?page=${page}&limit=${limit}`);
+                const data = await res.json();
+                displayRecipes(data.data, data.total);
+            } catch (err) {
+        // if the API fails for any reason, show a fallback message
+        // most likely cause is the server not running
+                document.getElementById("recipe-table-body").innerHTML = `
+                    <tr>
+                        <td colspan="5" class="no-results">
+                            Could not load recipes. Make sure the server is running and refresh the page.
+                        </td>
+                    </tr>
+                `;
+            }
+        }
+
+        // clears the table then rebuilds it with whatever recipes we got back
+        // also updates the page number and result count at the top
+        function displayRecipes(recipes, total) {
+            const tbody = document.getElementById("recipe-table-body");
+            tbody.innerHTML = "";
+
+            document.getElementById("page-info").textContent = `Page ${page}`;
+            document.getElementById("total-info").textContent = `${total} recipes found`;
+
+            if (recipes.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="no-results">
+                            No recipes found. Try adjusting your search.
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            for (const r of recipes) {
+                const row = document.createElement("tr");
+
+                // title column needs ellipsis otherwise long titles
+                // stretch the table out of shape
+                row.innerHTML = `
+                    <td style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.title}</td>
+                    <td>${r.cuisine    ?? "N/A"}</td>
+                    <td>${renderStars(r.rating)}</td>
+                    <td>${r.total_time ?? "N/A"} mins</td>
+                    <td>${r.serves     ?? "N/A"}</td>
+                `;
+                row.onclick = () => openDrawer(r);
+                tbody.appendChild(row);
+            }
+        }
+
+        function closeDrawer() {
+            document.getElementById("overlay").style.display = "none";
+            document.getElementById("drawer").style.display  = "none";
+        }
+
+        // builds the url based on whatever the user filled in
+        // skips empty inputs so we don't send blank params to the API
+        async function searchRecipes() {
+            searchMode = true;
+            page = 1;
+
+            const title    = document.getElementById("search-title").value;
+            const cuisine  = document.getElementById("search-cuisine").value;
+            const rating   = document.getElementById("search-rating").value;
+            const calories = document.getElementById("search-calories").value;
+            const time     = document.getElementById("search-time").value;
+
+            let url = "http://127.0.0.1:8000/api/recipes/search?";
+            if (title)    url += `title=${encodeURIComponent(title)}&`;
+            if (cuisine)  url += `cuisine=${encodeURIComponent(cuisine)}&`;
+            if (rating)   url += `rating=${encodeURIComponent(rating)}&`;
+            if (calories) url += `calories=${encodeURIComponent(calories)}&`;
+            if (time)     url += `total_time=${encodeURIComponent(time)}&`;
+
+            const res = await fetch(url);
+            const data = await res.json();
+            displayRecipes(data.data, data.data.length);
+        }
+
+        // Math.round handles the rounding so 4.6 becomes 5 stars
+        function renderStars(rating) {
+            if (!rating) return "No rating";
+            const filled = Math.round(rating);
+            let stars = "";
+            for (let i = 0; i < 5; i++) {
+                stars += i < filled ? "⭐" : "☆";
+            }
+            return stars + ` (${rating})`;
+        }
+
+        // clears all inputs and goes back to the default browse view
+        function clearSearch() {
+            document.getElementById("search-title").value    = "";
+            document.getElementById("search-cuisine").value  = "";
+            document.getElementById("search-rating").value   = "";
+            document.getElementById("search-calories").value = "";
+            document.getElementById("search-time").value     = "";
+            searchMode = false;
+            page = 1;
+            loadRecipes();
+        }
+
+        // fills the drawer with full recipe info and shows it
+        function openDrawer(r) {
+            document.getElementById("drawer-content").innerHTML = `
+                <h2>${r.title}</h2>
+                <p style="color:#888; margin-top:-10px;">${r.cuisine ?? "N/A"}</p>
+                <hr/>
+                <p><strong>Description:</strong><br/>${r.description ?? "N/A"}</p>
+                <hr/>
+                <p>
+                    <strong>Total Time:</strong> ${r.total_time ?? "N/A"} mins
+                    <button class="expand-btn" onclick="toggleTime()">▼ expand</button>
+                </p>
+                <!-- prep and cook time hidden until expand is clicked -->
+                <div class="time-details" id="time-details">
+                    <p>🕐 Prep Time: ${r.prep_time ?? "N/A"} mins</p>
+                    <p>🍳 Cook Time: ${r.cook_time ?? "N/A"} mins</p>
+                </div>
+                <hr/>
+                <strong>Nutrition:</strong>
+                <table class="nutrient-table">
+                    <tr>
+                        <th>Nutrient</th>
+                        <th>Amount</th>
+                    </tr>
+                    ${renderNutrients(r.nutrients)}
+                </table>
+            `;
+
+            document.getElementById("overlay").style.display = "block";
+            document.getElementById("drawer").style.display  = "block";
+        }
+
+        // only show the fields the assignment asked for
+        function renderNutrients(nutrients) {
+            if (!nutrients) return "<tr><td colspan='2'>No data</td></tr>";
+
+            const fields = [
+                "calories",
+                "carbohydrateContent",
+                "cholesterolContent",
+                "fiberContent",
+                "proteinContent",
+                "saturatedFatContent",
+                "sodiumContent",
+                "sugarContent",
+                "fatContent"
+            ];
+
+            return fields.map(f => `
+                <tr>
+                    <td>${f}</td>
+                    <td>${nutrients[f] ?? "N/A"}</td>
+                </tr>
+            `).join("");
+        }
+
+        // toggles the prep/cook breakdown inside the drawer
+        function toggleTime() {
+            const el = document.getElementById("time-details");
+            el.style.display = el.style.display === "none" ? "block" : "none";
+        }
+
+        // dir is +1 for next page, -1 for prev
+        // pagination disabled in search mode since search returns everything at once
+        function changePage(dir) {
+            if (searchMode) return;
+            page += dir;
+            if (page < 1) page = 1;
+            loadRecipes();
+        }
+
+        function changeLimit() {
+            limit = parseInt(document.getElementById("limit-select").value);
+            page = 1; // reset so we don't end up out of bounds
+            loadRecipes();
+        }
+
+        // console.log(data); // used this a lot while debugging
+        loadRecipes();
+
+    </script>
+
+</body>
+</html>
